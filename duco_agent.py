@@ -1,8 +1,8 @@
-import os
 import json
 from datetime import datetime
 from gtts import gTTS
 import re
+from langgraph.graph import StateGraph, END
 from PIL import Image, ImageDraw
 from PyPDF2 import PdfReader
 from reportlab.pdfgen import canvas
@@ -348,3 +348,60 @@ graph TD
     tts.save("DuCO_Briefing.mp3")
 
     return state
+# ==========================================
+# ORCHESTRATE LANGGRAPH
+# ==========================================
+def route_validation(state: AgentState) -> str:
+    if state.get("missing_cpt"):
+        return "lookup_cpt"
+    return "calculate_cob"
+
+def build_and_run_graph():
+    # Construct the DAG
+    workflow = StateGraph(AgentState)
+    
+    workflow.add_node("ingest", node_ingest_documents)
+    workflow.add_node("validate", node_validate_claims)
+    workflow.add_node("lookup_cpt", node_lookup_cpt)
+    workflow.add_node("calculate_cob", node_calculate_optimized_cob)
+    workflow.add_node("generate_artifacts", node_generate_artifacts)
+    
+    workflow.set_entry_point("ingest")
+    
+    # Define edges and reflection loop
+    workflow.add_edge("ingest", "validate")
+    workflow.add_conditional_edges("validate", route_validation)
+    workflow.add_edge("lookup_cpt", "validate") # Reflection loop
+    workflow.add_edge("calculate_cob", "generate_artifacts")
+    workflow.add_edge("generate_artifacts", END)
+    
+    app = workflow.compile()
+    
+    # Execute Initial State
+    initial_state = AgentState(raw_texts={}, extracted_claims=[], mri_diagnoses=[], missing_cpt=False, cob_results=[], validation_logs=[])
+    
+    print("\n" + "="*50)
+    print("INITIATING DUCO-AGENT LANGGRAPH PIPELINE")
+    print("="*50)
+    generate_true_binary_mocks()
+    
+    final_state = app.invoke(initial_state)
+    
+    print("\nPIPELINE COMPLETE. JSON OUTPUT:")
+    print(json.dumps(final_state["cob_results"], indent=2))
+    print(
+    "\n[Generated Files]: "
+    "priya_pt_invoice.png, "
+    "surgeon_estimate.jpg, "
+    "aarav_mri_report.pdf, "
+    "cost_breakdown.json, "
+    "audit_log.json, "
+    "summary.md, "
+    "Aarav_PreAuth_Official.md, "
+    "Priya_PreAuth_Official.md, "
+    "Aarav_Visual_Cost_Flow.md, "
+    "DuCO_Briefing.mp3"
+)
+
+if __name__ == "__main__":
+    build_and_run_graph()

@@ -1,0 +1,20 @@
+[
+    {
+        "patient": "Priya Sen",
+        "total_cost": 30000.0,
+        "primary_insurer": "Insurer1 (Plan A)",
+        "primary_paid": 20000.0,
+        "secondary_insurer": "Insurer2 (Plan B)",
+        "secondary_paid": 0.0,
+        "out_of_pocket": 10000.0
+    },
+    {
+        "patient": "Aarav Sen",
+        "total_cost": 450000.0,
+        "primary_insurer": "Insurer2 (Plan B)",
+        "primary_paid": 374000.0,
+        "secondary_insurer": "Insurer1 (Plan A)",
+        "secondary_paid": 56800.0,
+        "out_of_pocket": 19200.0
+    }
+]
