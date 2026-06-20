@@ -1,3 +1,7 @@
+import os
+import json
+from datetime import datetime
+from gtts import gTTS
 import re
 from PIL import Image, ImageDraw
 from PyPDF2 import PdfReader
@@ -209,4 +213,138 @@ def node_calculate_optimized_cob(state: AgentState) -> AgentState:
         })
 
     state["cob_results"] = results
+    return state
+
+def node_generate_artifacts(state: AgentState) -> AgentState:
+    """Compiles professional Markdown, patient-specific Mermaid charts, and JSON."""
+    print("[Agent: Output] Assembling final multi-modal artifacts...")
+
+    date_str = datetime.now().strftime("%Y-%m-%d")
+
+    # Audit Log Export
+    with open("audit_log.json", "w") as f:
+        json.dump(state["validation_logs"], f, indent=4)
+
+    # JSON Export
+    with open("cost_breakdown.json", "w") as f:
+        json.dump(state["cob_results"], f, indent=4)
+
+    # Summary Markdown Report
+    summary = "# Coordination of Benefits Summary\n\n"
+    summary += "| Patient | Total Cost | Out Of Pocket |\n"
+    summary += "|----------|------------|---------------|\n"
+
+    for result in state["cob_results"]:
+        summary += (
+            f"| {result['patient']} | "
+            f"INR{result['total_cost']} | "
+            f"INR{result['out_of_pocket']} |\n"
+        )
+
+    with open("summary.md", "w") as f:
+        f.write(summary)
+
+    # Aarav Pre-Authorization Letter
+    aarav_claim = next(
+        (c for c in state["extracted_claims"] if "Aarav" in c["patient"]),
+        None
+    )
+
+    if aarav_claim:
+        letter = f"""# PRIOR AUTHORIZATION REQUEST
+
+**Date:** {date_str}
+
+**To:** Claims Review Board, Insurer2
+
+**Physician:** Dr. R. Sharma, Orthopedic Surgery
+
+**Patient:** {aarav_claim['patient']}
+
+## Medical Necessity Justification
+
+Enclosed MRI clinical parsing confirms:
+
+{', '.join(state['mri_diagnoses'])}
+
+Due to severe mechanical instability caused by the complete rupture, arthroscopic reconstruction is medically necessary.
+
+**Requested Procedure Codes:** CPT {aarav_claim['cpt']}
+
+**Estimated Provider Cost:** INR {aarav_claim['cost']}
+
+Please process this pre-authorization immediately.
+
+*Generated autonomously by DuCO-Agent*
+"""
+
+        with open("Aarav_PreAuth_Official.md", "w") as f:
+            f.write(letter)
+
+    # Priya Pre-Authorization Letter
+    priya_claim = next(
+        (c for c in state["extracted_claims"] if "Priya" in c["patient"]),
+        None
+    )
+
+    if priya_claim:
+
+        priya_letter = f"""# CLINICAL REVIEW NOTICE
+
+**Date:** {date_str}
+
+**To:** Claims Review Board, Insurer1
+
+**Physician:** Dr. A. Mehta, Physical Medicine
+
+**Patient:** {priya_claim['patient']}
+
+## Medical Necessity Justification
+
+Patient is undergoing physical therapy for chronic back pain.
+
+Physical therapy evaluation and therapeutic exercise are medically necessary to improve mobility and reduce pain.
+
+**Requested Procedure Codes:** CPT {priya_claim['cpt']}
+
+**Estimated Provider Cost:** INR {priya_claim['cost']}
+
+Please process this request to ensure uninterrupted therapy.
+
+*Generated autonomously by DuCO-Agent*
+"""
+
+        with open("Priya_PreAuth_Official.md", "w") as f:
+            f.write(priya_letter)
+
+    # Visual Cost Flow
+    aarav_fin = next(
+        c for c in state["cob_results"]
+        if "Aarav" in c["patient"]
+    )
+
+    mermaid = f"""```mermaid
+graph TD
+    A[Total Surgery Cost: INR {aarav_fin['total_cost']}] --> B[{aarav_fin['primary_insurer']} Pays: INR {aarav_fin['primary_paid']}]
+    B --> C[Remaining Balance: INR {aarav_fin['total_cost'] - aarav_fin['primary_paid']}]
+    C --> D[{aarav_fin['secondary_insurer']} Pays: INR {aarav_fin['secondary_paid']}]
+    D --> E[Aarav Final OOP: INR {aarav_fin['out_of_pocket']}]
+```"""
+
+    with open("Aarav_Visual_Cost_Flow.md", "w") as f:
+        f.write(mermaid)
+
+    # 4. Audio Briefing
+    script = (
+    f"Hello Aarav. Based on the MRI confirming your "
+    f"{state['mri_diagnoses'][0]}, we have coordinated your "
+    f"benefits according to insurance Coordination of Benefits rules. "
+    f"Your total out of pocket expense will be "
+    f"{aarav_fin['out_of_pocket']} rupees. "
+    f"Formal pre-authorization letters have been generated."
+)
+
+    tts = gTTS(text=script, lang='en', slow=False)
+    tts.save("DuCO_Briefing.mp3")
+
     return state
