@@ -8,7 +8,7 @@ pytesseract.pytesseract.tesseract_cmd = (
     r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 )
 # ==========================================
-# 1. PHYSICAL ASSET GENERATOR (True Binaries)
+# PHYSICAL ASSET GENERATOR (True Binaries)
 # ==========================================
 def generate_true_binary_mocks():
     """Generates actual .png, .jpg, and .pdf binary files to prove OCR/Parsing capabilities."""
@@ -39,7 +39,21 @@ def generate_true_binary_mocks():
     pdf.save()
 
 # ==========================================
-# 3. GRAPH STATE (The Data Lake)
+# MOCK INSURANCE API SERVICE
+# ==========================================
+class MockInsuranceAPI:
+    """Simulates external network calls to carrier databases."""
+    @staticmethod
+    def get_plan(plan_name: str) -> Dict[str, Any]:
+        database = {
+            "Insurer1 (Plan A)": {"deductible": 5000.0, "coinsurance": 0.20},
+            "Insurer2 (Plan B)": {"deductible": 10000.0, "coinsurance": 0.15}
+        }
+        return database.get(plan_name, {"deductible": 0.0, "coinsurance": 0.0})
+    
+
+# ==========================================
+# GRAPH STATE (The Data Lake)
 # ==========================================
 class AgentState(TypedDict):
     raw_texts: Dict[str, str]
@@ -50,7 +64,7 @@ class AgentState(TypedDict):
     validation_logs: List[str]
 
 # ==========================================
-# 4. LANGGRAPH NODES (Agent Functions)
+#  LANGGRAPH NODES (Agent Functions)
 # ==========================================
 
 def node_ingest_documents(state: AgentState) -> AgentState:
@@ -133,4 +147,66 @@ def node_lookup_cpt(state: AgentState) -> AgentState:
                     claim["cpt"] = code
                     state["validation_logs"].append(f"Resolved CPT {code} for {claim['patient']}")
                     
+    return state
+def node_calculate_optimized_cob(state: AgentState) -> AgentState:
+    """Applies Coordination of Benefits according to Subscriber Rules."""
+    print("[Agent: COB Engine] Fetching API plans and applying subscriber rules...")
+
+    api = MockInsuranceAPI()
+
+    # API Calls
+    plan_a = api.get_plan("Insurer1 (Plan A)")
+    plan_a["name"] = "Insurer1 (Plan A)"
+
+    plan_b = api.get_plan("Insurer2 (Plan B)")
+    plan_b["name"] = "Insurer2 (Plan B)"
+
+    results = []
+
+    for claim in state["extracted_claims"]:
+
+        # STRICT SUBSCRIBER RULE
+        if claim["patient"] == "Priya Sen":
+            primary = plan_a
+            secondary = plan_b
+
+        elif claim["patient"] == "Aarav Sen":
+            primary = plan_b
+            secondary = plan_a
+
+        cost = claim["cost"]
+
+        # Primary insurer calculation
+        p_deductible = min(cost, primary["deductible"])
+        p_remaining = cost - p_deductible
+
+        primary_paid = p_remaining - (
+            p_remaining * primary["coinsurance"]
+        )
+
+        # Remaining balance after primary
+        balance = cost - primary_paid
+
+        # Secondary insurer calculation
+        s_deductible = min(balance, secondary["deductible"])
+        s_remaining = balance - s_deductible
+
+        secondary_paid = s_remaining - (
+            s_remaining * secondary["coinsurance"]
+        )
+
+        # Final patient responsibility
+        out_of_pocket = balance - secondary_paid
+
+        results.append({
+            "patient": claim["patient"],
+            "total_cost": cost,
+            "primary_insurer": primary["name"],
+            "primary_paid": round(primary_paid, 2),
+            "secondary_insurer": secondary["name"],
+            "secondary_paid": round(secondary_paid, 2),
+            "out_of_pocket": round(out_of_pocket, 2)
+        })
+
+    state["cob_results"] = results
     return state
